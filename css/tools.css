@@ -1,0 +1,12 @@
+/* Copyright (c) 2024 YA-androidapp(https://github.com/yzkn) All rights reserved. */
+
+/* js/tools.js の道具 */
+
+.mkm-tool-button {
+    font-size: 16px;
+    line-height: 29px;
+}
+
+.maplibregl-ctrl-group button.mkm-tool-button.mkm-active {
+    background-color: rgba(0, 120, 255, 0.25);
+}
