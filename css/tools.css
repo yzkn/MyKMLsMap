@@ -1,0 +1,42 @@
+/* Copyright (c) 2024 YA-androidapp(https://github.com/yzkn) All rights reserved. */
+
+/* js/tools.js の道具 */
+
+.mkm-tool-button {
+    font-size: 16px;
+    line-height: 29px;
+}
+
+.maplibregl-ctrl-group button.mkm-tool-button.mkm-active {
+    background-color: rgba(0, 120, 255, 0.25);
+}
+
+.mkm-basemap select {
+    border: 0;
+    background: transparent;
+    font-size: 13px;
+    padding: 6px 4px;
+    max-width: 150px;
+}
+
+.mkm-measure-label {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 4px 10px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+    font: 13px/1.5 sans-serif;
+    pointer-events: none;
+}
+
+.mkm-draw-panel {
+    border-top: 1px solid #ddd;
+}
+
+.mkm-draw-panel[hidden] {
+    display: none;
+}
