@@ -10,3 +10,11 @@
 .maplibregl-ctrl-group button.mkm-tool-button.mkm-active {
     background-color: rgba(0, 120, 255, 0.25);
 }
+
+.mkm-basemap select {
+    border: 0;
+    background: transparent;
+    font-size: 13px;
+    padding: 6px 4px;
+    max-width: 150px;
+}

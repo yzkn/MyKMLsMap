@@ -339,6 +339,108 @@
     });
 
 
+    // ---- C: 背景地図の切り替え -------------------------------------------
+
+    const GSI_ATTRIBUTION = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>';
+    const BASEMAPS = [
+        { id: 'default', name: 'このページの地図' },
+        { id: 'gsi-std', name: '地理院 標準', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', maxzoom: 18, attribution: GSI_ATTRIBUTION },
+        { id: 'gsi-pale', name: '地理院 淡色', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', maxzoom: 18, attribution: GSI_ATTRIBUTION },
+        { id: 'gsi-photo', name: '地理院 写真', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', maxzoom: 18, attribution: GSI_ATTRIBUTION },
+        { id: 'gsi-relief', name: '地理院 色別標高', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/relief/{z}/{x}/{y}.png', maxzoom: 15, attribution: GSI_ATTRIBUTION },
+        { id: 'osm', name: 'OpenStreetMap', tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxzoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors' }
+    ];
+    const BASEMAP_LAYER = 'mkm-basemap';
+
+    // ページのスタイルが持つ（＝背景地図の）ソース。ページが load のあとに足すソース（KML・雨雲など）は含めない
+    let baseSources = null;
+    function captureBaseSources() {
+        if (!baseSources) {
+            baseSources = new Set(Object.keys(map.getStyle().sources || {}));
+        }
+    }
+    // isStyleLoaded() はタイルの読み込み中も false になるので、スタイルそのものの読み込みを見る。
+    // スタイルを直接書いたページでは、style.load がこのファイルの実行より前に終わっている
+    function styleIsLoaded() {
+        return !!(map.style && map.style._loaded);
+    }
+    if (styleIsLoaded()) {
+        captureBaseSources();
+    } else {
+        map.once('style.load', captureBaseSources);
+    }
+
+    function isBaseLayer(layer) {
+        return layer.id !== BASEMAP_LAYER && (layer.type === 'background' || (layer.source && baseSources.has(layer.source)));
+    }
+
+    const hiddenBaseLayers = new Map();
+    let currentBasemap = 'default';
+
+    function setBasemap(basemapId) {
+        captureBaseSources();
+        const basemap = BASEMAPS.find((b) => b.id === basemapId) || BASEMAPS[0];
+        if (map.getLayer(BASEMAP_LAYER)) {
+            map.removeLayer(BASEMAP_LAYER);
+        }
+        if (map.getSource(BASEMAP_LAYER)) {
+            map.removeSource(BASEMAP_LAYER);
+        }
+        const layers = map.getStyle().layers;
+        if (basemap.id === 'default') {
+            hiddenBaseLayers.forEach((visibility, id) => {
+                if (map.getLayer(id)) {
+                    map.setLayoutProperty(id, 'visibility', visibility);
+                }
+            });
+            hiddenBaseLayers.clear();
+        } else {
+            layers.filter(isBaseLayer).forEach((layer) => {
+                if (!hiddenBaseLayers.has(layer.id)) {
+                    hiddenBaseLayers.set(layer.id, map.getLayoutProperty(layer.id, 'visibility') || 'visible');
+                }
+                map.setLayoutProperty(layer.id, 'visibility', 'none');
+            });
+            map.addSource(BASEMAP_LAYER, {
+                type: 'raster', tiles: [basemap.tiles], tileSize: 256, maxzoom: basemap.maxzoom, attribution: basemap.attribution
+            });
+            const firstOverlay = layers.find((layer) => !isBaseLayer(layer) && layer.id !== BASEMAP_LAYER);
+            map.addLayer({ id: BASEMAP_LAYER, type: 'raster', source: BASEMAP_LAYER }, firstOverlay ? firstOverlay.id : undefined);
+        }
+        currentBasemap = basemap.id;
+    }
+    TOOLS.setBasemap = setBasemap;
+    TOOLS.getBasemap = () => currentBasemap;
+
+    class BasemapControl {
+        onAdd() {
+            this.container = createGroup('mkm-basemap');
+            const select = document.createElement('select');
+            select.title = '背景地図';
+            select.setAttribute('aria-label', '背景地図');
+            BASEMAPS.forEach((b) => {
+                const option = document.createElement('option');
+                option.value = b.id;
+                option.textContent = b.name;
+                select.appendChild(option);
+            });
+            select.addEventListener('change', () => {
+                if (styleIsLoaded()) {
+                    setBasemap(select.value);
+                } else {
+                    map.once('style.load', () => setBasemap(select.value));
+                }
+            });
+            this.container.appendChild(select);
+            return this.container;
+        }
+        onRemove() {
+            this.container.remove();
+        }
+    }
+
+
+    map.addControl(new BasemapControl(), 'top-right');
     map.addControl(new ImportControl(), 'top-right');
     map.addControl(new ShareControl(), 'top-right');
 })();
