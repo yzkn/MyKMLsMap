@@ -66,7 +66,10 @@ map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl());
 map.addControl(new MaplibreExportControl.MaplibreExportControl({
     Format: MaplibreExportControl.Format.PNG,
-    DPI: MaplibreExportControl.DPI[400]
+    DPI: MaplibreExportControl.DPI[400],
+    Filename: 'plane',
+    scalebarOptions: { visibility: 'none' },
+    northIconOptions: { visibility: 'none' }
 }), 'bottom-right');
 
 map.addControl(
