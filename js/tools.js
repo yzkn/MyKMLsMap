@@ -180,5 +180,165 @@
     }
 
 
+    // ---- A: ファイルの読み込み（KML・GPX・GeoJSON） -----------------------
+
+    const IMPORT_COLORS = ['#0066ff', '#ff6600', '#009933', '#cc00cc', '#996633', '#00aaaa'];
+    let importCount = 0;
+
+    function extendBounds(bounds, coords) {
+        if (typeof coords[0] === 'number') {
+            bounds.extend([coords[0], coords[1]]);
+        } else {
+            coords.forEach((c) => extendBounds(bounds, c));
+        }
+    }
+
+    function geometryCoords(geometry, list) {
+        if (!geometry) {
+            return;
+        }
+        if (geometry.type === 'GeometryCollection') {
+            geometry.geometries.forEach((g) => geometryCoords(g, list));
+        } else if (geometry.coordinates) {
+            list.push(geometry.coordinates);
+        }
+    }
+
+    function toFeatureCollection(name, text) {
+        const lower = name.toLowerCase();
+        if (lower.endsWith('.kml') || lower.endsWith('.gpx')) {
+            if (typeof toGeoJSON === 'undefined') {
+                throw new Error('KML・GPX の変換ライブラリを読み込めませんでした。');
+            }
+            const dom = new DOMParser().parseFromString(text, 'text/xml');
+            if (dom.getElementsByTagName('parsererror').length) {
+                throw new Error('XML として読めませんでした。');
+            }
+            return lower.endsWith('.kml') ? toGeoJSON.kml(dom) : toGeoJSON.gpx(dom);
+        }
+        const json = JSON.parse(text);
+        if (json.type === 'FeatureCollection') {
+            return json;
+        }
+        if (json.type === 'Feature') {
+            return { type: 'FeatureCollection', features: [json] };
+        }
+        if (json.type && json.coordinates) {
+            return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: json }] };
+        }
+        throw new Error('GeoJSON として読めませんでした。');
+    }
+
+    function addImportedData(name, data) {
+        const id = 'mkm-import-' + (++importCount);
+        const color = IMPORT_COLORS[(importCount - 1) % IMPORT_COLORS.length];
+        map.addSource(id, { type: 'geojson', data: data });
+        map.addLayer({
+            id: id + '-fill', type: 'fill', source: id,
+            filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: { 'fill-color': color, 'fill-opacity': 0.2 }
+        });
+        map.addLayer({
+            id: id + '-line', type: 'line', source: id,
+            filter: ['in', ['geometry-type'], ['literal', ['LineString', 'Polygon']]],
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': color, 'line-width': 3, 'line-opacity': 0.9 }
+        });
+        map.addLayer({
+            id: id + '-point', type: 'circle', source: id,
+            filter: ['==', ['geometry-type'], 'Point'],
+            paint: { 'circle-color': color, 'circle-radius': 5, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 }
+        });
+        map.on('click', id + '-point', (e) => showFeaturePopup(e));
+        map.on('click', id + '-line', (e) => showFeaturePopup(e));
+
+        const list = [];
+        data.features.forEach((f) => geometryCoords(f.geometry, list));
+        if (list.length) {
+            const bounds = new maplibregl.LngLatBounds();
+            list.forEach((c) => extendBounds(bounds, c));
+            map.fitBounds(bounds, { padding: 40, maxZoom: 16 });
+        }
+        return { id: id, name: name, count: data.features.length };
+    }
+
+    function showFeaturePopup(e) {
+        if (activeTool) {
+            return;
+        }
+        const f = e.features && e.features[0];
+        if (!f) {
+            return;
+        }
+        const p = f.properties || {};
+        const title = p.name || p.title || '';
+        const desc = p.description || p.desc || '';
+        if (!title && !desc) {
+            return;
+        }
+        const div = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = title;
+        div.appendChild(strong);
+        if (desc) {
+            const pDesc = document.createElement('div');
+            pDesc.textContent = typeof desc === 'string' ? desc : JSON.stringify(desc);
+            div.appendChild(pDesc);
+        }
+        new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(div).addTo(map);
+    }
+
+    async function importFiles(files) {
+        const results = [];
+        for (const file of files) {
+            try {
+                const text = await file.text();
+                const data = toFeatureCollection(file.name, text);
+                results.push(addImportedData(file.name, data));
+            } catch (e) {
+                alert(`${file.name} を読み込めませんでした。KML・GPX・GeoJSON に対応しています（KMZ は未対応）。\n${e.message}`);
+            }
+        }
+        return results;
+    }
+    TOOLS.importText = (name, text) => addImportedData(name, toFeatureCollection(name, text));
+
+    class ImportControl {
+        onAdd() {
+            this.input = document.createElement('input');
+            this.input.type = 'file';
+            this.input.accept = '.kml,.gpx,.geojson,.json';
+            this.input.multiple = true;
+            this.input.style.display = 'none';
+            this.input.addEventListener('change', () => {
+                importFiles([...this.input.files]);
+                this.input.value = '';
+            });
+            this.container = createGroup('mkm-import');
+            this.container.appendChild(createButton('📂', 'KML・GPX・GeoJSON を読み込む（地図にドラッグ＆ドロップでも可）', () => this.input.click()));
+            this.container.appendChild(this.input);
+            return this.container;
+        }
+        onRemove() {
+            this.container.remove();
+        }
+    }
+
+    const mapContainer = map.getContainer();
+    mapContainer.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+        }
+    });
+    mapContainer.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files.length) {
+            e.preventDefault();
+            importFiles([...e.dataTransfer.files]);
+        }
+    });
+
+
+    map.addControl(new ImportControl(), 'top-right');
     map.addControl(new ShareControl(), 'top-right');
 })();
