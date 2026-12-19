@@ -553,8 +553,145 @@
     TOOLS.measure = measureControl;
 
 
+    // ---- E: 図形の描画・編集（Terra Draw） --------------------------------
+
+    const DRAW_MODES = [
+        { mode: 'point', label: '📍', title: '点を置く' },
+        { mode: 'linestring', label: '〰️', title: '線を引く（ダブルクリック〈最後の点をもう一度クリック〉で終了）' },
+        { mode: 'polygon', label: '⬠', title: '多角形を描く（最初の点をクリックして閉じる）' },
+        { mode: 'rectangle', label: '▭', title: '四角形を描く' },
+        { mode: 'circle', label: '◯', title: '円を描く' },
+        { mode: 'select', label: '👆', title: '選んで動かす・頂点を編集する（Delete で削除）' }
+    ];
+
+    function editableFlags() {
+        return {
+            feature: {
+                draggable: true,
+                coordinates: { draggable: true, midpoints: true, deletable: true }
+            }
+        };
+    }
+
+    class DrawControl {
+        constructor() {
+            this.draw = null;
+            this.active = false;
+            this.modeButtons = new Map();
+        }
+        available() {
+            return typeof terraDraw !== 'undefined' && typeof terraDrawMaplibreGlAdapter !== 'undefined';
+        }
+        onAdd() {
+            this.container = createGroup('mkm-draw');
+            this.toggleButton = createButton('✏️', '図形を描く・編集する', () => (this.active ? this.deactivate() : this.activate()));
+            this.container.appendChild(this.toggleButton);
+            this.panel = document.createElement('div');
+            this.panel.className = 'mkm-draw-panel';
+            this.panel.hidden = true;
+            DRAW_MODES.forEach((m) => {
+                const button = createButton(m.label, m.title, () => this.setMode(m.mode));
+                this.modeButtons.set(m.mode, button);
+                this.panel.appendChild(button);
+            });
+            this.panel.appendChild(createButton('💾', '描いた図形を GeoJSON で保存', () => this.save()));
+            this.panel.appendChild(createButton('🗑️', '描いた図形をすべて消す', () => {
+                if (this.draw && this.draw.getSnapshot().length && confirm('描いた図形をすべて消しますか？')) {
+                    this.draw.clear();
+                }
+            }));
+            this.container.appendChild(this.panel);
+            if (!this.available()) {
+                this.toggleButton.disabled = true;
+                this.toggleButton.title = '描画のライブラリを読み込めませんでした';
+            }
+            return this.container;
+        }
+        onRemove() {
+            this.deactivate();
+            this.container.remove();
+        }
+        ensureDraw() {
+            if (this.draw) {
+                return this.draw;
+            }
+            const td = terraDraw;
+            this.draw = new td.TerraDraw({
+                adapter: new terraDrawMaplibreGlAdapter.TerraDrawMapLibreGLAdapter({ map: map }),
+                modes: [
+                    new td.TerraDrawPointMode(),
+                    new td.TerraDrawLineStringMode(),
+                    new td.TerraDrawPolygonMode(),
+                    new td.TerraDrawRectangleMode(),
+                    new td.TerraDrawCircleMode(),
+                    new td.TerraDrawSelectMode({
+                        flags: {
+                            point: { feature: { draggable: true } },
+                            linestring: editableFlags(),
+                            polygon: editableFlags(),
+                            rectangle: { feature: { draggable: true } },
+                            circle: { feature: { draggable: true } }
+                        }
+                    })
+                ]
+            });
+            this.draw.start();
+            return this.draw;
+        }
+        activate() {
+            if (!this.available()) {
+                return;
+            }
+            activate(this);
+            this.ensureDraw();
+            this.active = true;
+            this.toggleButton.classList.add('mkm-active');
+            this.panel.hidden = false;
+            map.doubleClickZoom.disable();
+            this.setMode('linestring');
+        }
+        deactivate() {
+            if (!this.active) {
+                return;
+            }
+            this.active = false;
+            this.toggleButton.classList.remove('mkm-active');
+            this.panel.hidden = true;
+            map.doubleClickZoom.enable();
+            if (this.draw) {
+                // 描いた図形は残し、操作だけを止める
+                this.draw.setMode('static');
+            }
+            this.modeButtons.forEach((b) => b.classList.remove('mkm-active'));
+            deactivated(this);
+        }
+        setMode(mode) {
+            if (!this.active) {
+                this.activate();
+            }
+            this.draw.setMode(mode);
+            this.modeButtons.forEach((b, m) => b.classList.toggle('mkm-active', m === mode));
+        }
+        toGeoJSON() {
+            const features = this.draw ? this.draw.getSnapshot() : [];
+            return { type: 'FeatureCollection', features: features };
+        }
+        save() {
+            const data = this.toGeoJSON();
+            if (!data.features.length) {
+                alert('保存する図形がありません。');
+                return;
+            }
+            downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/geo+json' }), 'drawing.geojson');
+        }
+    }
+    const drawControl = new DrawControl();
+    TOOLS.draw = drawControl;
+
+
+    map.addControl(drawControl, 'top-right');
     map.addControl(measureControl, 'top-right');
-    map.addControl(new BasemapControl(), 'top-right');
-    map.addControl(new ImportControl(), 'top-right');
-    map.addControl(new ShareControl(), 'top-right');
+    map.addControl(new BasemapControl(), 'top-left');
+    map.addControl(new ImportControl(), 'top-left');
+    map.addControl(new ShareControl(), 'top-left');
 })();

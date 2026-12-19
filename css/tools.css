@@ -32,3 +32,11 @@
     font: 13px/1.5 sans-serif;
     pointer-events: none;
 }
+
+.mkm-draw-panel {
+    border-top: 1px solid #ddd;
+}
+
+.mkm-draw-panel[hidden] {
+    display: none;
+}
