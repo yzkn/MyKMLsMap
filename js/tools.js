@@ -440,6 +440,120 @@
     }
 
 
+    // ---- D: 距離の計測 ---------------------------------------------------
+
+    const MEASURE = 'mkm-measure';
+
+    function distanceMeters(a, b) {
+        const R = 6371008.8;
+        const toRad = Math.PI / 180;
+        const dLat = (b[1] - a[1]) * toRad;
+        const dLng = (b[0] - a[0]) * toRad;
+        const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    function formatDistance(m) {
+        return m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`;
+    }
+
+    class MeasureControl {
+        constructor() {
+            this.points = [];
+            this.active = false;
+            this.onClick = (e) => this.addPoint([e.lngLat.lng, e.lngLat.lat]);
+        }
+        onAdd() {
+            this.container = createGroup('mkm-measure');
+            this.button = createButton('📏', '距離を測る（地図をクリックして点を足す。もう一度押すと終了）', () => this.toggle());
+            this.container.appendChild(this.button);
+            this.label = document.createElement('div');
+            this.label.className = 'mkm-measure-label';
+            this.label.hidden = true;
+            map.getContainer().appendChild(this.label);
+            return this.container;
+        }
+        onRemove() {
+            this.deactivate();
+            this.label.remove();
+            this.container.remove();
+        }
+        toggle() {
+            if (this.active) {
+                this.deactivate();
+            } else {
+                this.activate();
+            }
+        }
+        activate() {
+            activate(this);
+            this.active = true;
+            this.points = [];
+            this.button.classList.add('mkm-active');
+            map.getCanvas().style.cursor = 'crosshair';
+            map.doubleClickZoom.disable();
+            if (!map.getSource(MEASURE)) {
+                map.addSource(MEASURE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+                map.addLayer({
+                    id: MEASURE + '-line', type: 'line', source: MEASURE, filter: ['==', ['geometry-type'], 'LineString'],
+                    paint: { 'line-color': '#000000', 'line-width': 2, 'line-dasharray': [2, 1] }
+                });
+                map.addLayer({
+                    id: MEASURE + '-point', type: 'circle', source: MEASURE, filter: ['==', ['geometry-type'], 'Point'],
+                    paint: { 'circle-color': '#ffffff', 'circle-radius': 4, 'circle-stroke-color': '#000000', 'circle-stroke-width': 2 }
+                });
+            }
+            map.on('click', this.onClick);
+            this.render();
+        }
+        deactivate() {
+            if (!this.active) {
+                return;
+            }
+            this.active = false;
+            this.points = [];
+            this.button.classList.remove('mkm-active');
+            map.getCanvas().style.cursor = '';
+            map.doubleClickZoom.enable();
+            map.off('click', this.onClick);
+            [MEASURE + '-line', MEASURE + '-point'].forEach((id) => map.getLayer(id) && map.removeLayer(id));
+            if (map.getSource(MEASURE)) {
+                map.removeSource(MEASURE);
+            }
+            this.label.hidden = true;
+            deactivated(this);
+        }
+        addPoint(lngLat) {
+            this.points.push(lngLat);
+            this.render();
+        }
+        total() {
+            let sum = 0;
+            for (let i = 1; i < this.points.length; i++) {
+                sum += distanceMeters(this.points[i - 1], this.points[i]);
+            }
+            return sum;
+        }
+        render() {
+            const features = this.points.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }));
+            if (this.points.length > 1) {
+                features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: this.points } });
+            }
+            const source = map.getSource(MEASURE);
+            if (source) {
+                source.setData({ type: 'FeatureCollection', features: features });
+            }
+            this.label.hidden = false;
+            this.label.textContent = this.points.length < 2
+                ? '距離: 地図をクリックして点を足してください'
+                : `距離: ${formatDistance(this.total())}（${this.points.length} 点）`;
+        }
+    }
+    const measureControl = new MeasureControl();
+    TOOLS.measure = measureControl;
+
+
+    map.addControl(measureControl, 'top-right');
     map.addControl(new BasemapControl(), 'top-right');
     map.addControl(new ImportControl(), 'top-right');
     map.addControl(new ShareControl(), 'top-right');
